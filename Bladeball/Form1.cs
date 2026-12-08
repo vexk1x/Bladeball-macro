@@ -1,11 +1,13 @@
-﻿using System;
+﻿using Bladeball.Properties;
+using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
+using System.Runtime.ConstrainedExecution;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Bladeball
@@ -18,11 +20,9 @@ namespace Bladeball
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
 
-        [DllImport("winmm.dll")]
-        private static extern uint timeEndPeriod(uint uPeriod);
+        private const int WM_NCLBUTTONDOWN = 0xA1;
+        private const int HTCAPTION = 0x2;
 
-        [DllImport("user32.dll")]
-        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, int fsModifiers, int vk);
@@ -30,64 +30,155 @@ namespace Bladeball
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-
-        private const int WM_NCLBUTTONDOWN = 0xA1;
-        private const int HTCAPTION = 0x2;
-
-        private const uint MapVK_to_VSC = 0;
-
-        public bool AssigningKey { get; set; } = false;
-
-        private int KeyIndex = 0;
-
         private const int MOD_NONE = 0x0000;
-
         private const int WM_HOTKEY = 0x0312;
 
 
-        private readonly Version ver = new Version("1.1.7");
+        [DllImport("winmm.dll")]
+        private static extern uint timeEndPeriod(uint uPeriod);
 
-        private readonly Color Theme = Color.FromArgb(50, 50, 50);
-        private readonly Color BackgroundTheme = Color.FromArgb(12, 12, 12);
+
+        [DllImport("user32.dll")]
+        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+        private const uint MapVK_to_VSC = 0;
+
+
+        private Version Current = new Version("1.1.8");
+
+        private Button BlockKey1 = null;
+        private Button BlockKey2 = null;
+        private Button ToggleKey = null;
+
+        private Slider slider;
+        private Label val_slider;
 
         Macro macro;
         private Thread T;
-
         private CancellationTokenSource cts = null;
+
+
+        private int KeyIndex = 0;
+        public bool AssigningKey { get; set; } = false;
 
         public Form1()
         {
             InitializeComponent();
 
+            Text = $"Onyx v{Current}";
             DoubleBuffered = true;
-
-            macro = new Macro();
-
             FormBorderStyle = FormBorderStyle.None;
+            ShowIcon = true;
 
-            this.BackColor = BackgroundTheme;
+            Size = new Size(400, 275);
+            ClientSize = new Size(400, 275);
+            RoundCorners(16, this);
 
             Load += Form1_Load;
-            FormClosed += Form1_Close;
-
-            main.MouseDown += Drag;
-            main.BackColor = BackgroundTheme;
-
-            StyleCorners();
-            StyleButton(BlockKey1, BlockKey2, StartKey);
+            FormClosing += Form1_Close;
+            
 
             KeyPreview = true;
             KeyDown += AssignHotkey;
             KeyUp += FinishAssigningHotkey;
 
-            InitTitlebar();
+            macro = new Macro();
+
+            BackColor = Color.Black;
+
+            DrawTitlebar();
+
+            slider = new Slider
+            {
+                Size = new Size(300, 30),
+                Location = new Point(30, 60)
+            };
+
+            val_slider = new Label
+            {
+                ForeColor = Color.White,
+                Location = new Point(330, 70)
+            };
+
+            slider.ValueChanged += delegate
+            {
+                int iValueOfSlider = slider.Value;
+
+                val_slider.Text = $"CPS: {iValueOfSlider.ToString()}";
+
+                macro.CPS = iValueOfSlider;
+            };
+
+            BlockKey1 = CreateButton();
+            BlockKey2 = CreateButton();
+            ToggleKey = CreateButton();
+
+            BlockKey1.Tag = 1;
+            BlockKey2.Tag = 2;
+            ToggleKey.Tag = 3;
+
+            BlockKey1.Click += (sender, e) =>
+            {
+                Button_Clicked(sender, e);
+            };
+
+            BlockKey2.Click += (sender, e) =>
+            {
+                Button_Clicked(sender, e);
+            };
+
+            ToggleKey.Click += (sender, e) =>
+            {
+                Button_Clicked(sender, e);
+            };
+
+            SetButtonLocations(30, 120, 40, BlockKey1, BlockKey2, ToggleKey);
+            RoundCorners(4, BlockKey1, BlockKey2, ToggleKey);
+
+            Label InfoLabel_BlockKey1 = CreateInfoLabel(BlockKey1.Right + 20, BlockKey1.Top + 10, "Block Key 1", false);
+            Label InfoLabel_BlockKey2 = CreateInfoLabel(BlockKey2.Right + 20, BlockKey2.Top + 10, "Block Key 2", false);
+            Label InfoLabel_ToggleKey = CreateInfoLabel(ToggleKey.Right + 20, ToggleKey.Top + 10, "Start/Stop Key", false);
+
+            Label InfoLabel_ESCtoReset = CreateInfoLabel(25, ToggleKey.Bottom + 5, "ESC to Reset Hotkeys", true);
+
+            ToggleKey.Text = "F";
+
+            Label Credits = CreateInfoLabel(255, 240, "Made with <3 by vexk1x", true);
+
+            LinkLabel Github = new LinkLabel
+            {
+                Text = "Check for Updates here",
+                ForeColor = Color.FloralWhite,
+                Location = new Point(255, 255),
+                AutoSize = true
+            };
+
+            Github.LinkClicked += delegate
+            {
+                Process.Start(
+                    new ProcessStartInfo("https://github.com/vexk1x/Bladeball-macro") 
+                { UseShellExecute = true });
+            };
+
+            Controls.AddRange(new Control[]
+            {
+                slider,
+                val_slider,
+                BlockKey1, 
+                BlockKey2,
+                ToggleKey,
+                InfoLabel_BlockKey1,
+                InfoLabel_BlockKey2,
+                InfoLabel_ToggleKey,
+                Credits,
+                Github,
+                InfoLabel_ESCtoReset
+            });
         }
 
         private void Form1_Load(object sender, EventArgs e)
         {
             LoadSettings();
-
-            InitTrackBar();
 
             RegisterHotKey(Handle, 1, MOD_NONE, macro.iStartKey);
         }
@@ -128,58 +219,185 @@ namespace Bladeball
                             cts.Cancel();
                     }
                 }
-            }  
+            }
             base.WndProc(ref m);
         }
 
-        private void StyleButton(params Button[] button)
+        private void RoundCorners(int radius, params Control[] controls)
         {
-            foreach (Button b in button)
+            GraphicsPath gpath = new GraphicsPath();
+            int diameter = radius * 2;
+
+            foreach (Control control in controls)
             {
-                b.BackColor = Theme;
-                b.ForeColor = Color.White;
+                Rectangle bounds = new Rectangle(0, 0, control.Width - 1, control.Height - 1);
 
-                b.FlatStyle = FlatStyle.Flat;
-                b.FlatAppearance.BorderSize = 0;
-                b.Size = new Size(100, 30);
+                gpath.StartFigure();
+                gpath.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+                gpath.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
+                gpath.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+                gpath.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+                gpath.CloseFigure();
 
-                b.Text = "None";
+                control.Region = new Region(gpath);
 
-                if (b == StartKey)
-                    b.Text = "F";
-
-                b.Cursor = Cursors.Hand;
+                gpath.Reset();
             }
+
+            gpath.Dispose();
         }
 
-        private void StyleCorners()
+        private void DrawTitlebar()
         {
-            GraphicsPath path = new GraphicsPath();
-            Rectangle bounds = new Rectangle(0, 0, Width, Height);
-            int d = 15 * 2;
+            Panel Titlebar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 36,
+                BackColor = Color.Black
+            };
 
-            path.StartFigure();
-            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
-            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
-            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
-            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
+            Titlebar.MouseDown += (sender, e) =>
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    ReleaseCapture();
+                    SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+                }
+            };
 
-            Region = new Region(path);
+            Controls.Add(Titlebar);
+
+            Panel Seperator = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                BackColor = Color.FloralWhite,
+                Height = 1
+            };
+
+            Button Exit = new Button
+            {
+                FlatStyle = FlatStyle.Flat,
+                FlatAppearance = { BorderSize = 0, MouseOverBackColor = Color.FromArgb(75, 200, 25, 25), MouseDownBackColor = Color.FromArgb(75, 200, 25, 25) },
+                Size = new Size(40, Titlebar.Height),
+                Text = "\u2715",
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = Color.White,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+
+            Exit.Click += delegate
+            {
+                Close();
+            };
+
+            Exit.Location = new Point(Titlebar.ClientSize.Width - Exit.Width, 0);
+
+
+            Button Minimize = new Button
+            {
+                FlatStyle = FlatStyle.Flat,
+                FlatAppearance = { BorderSize = 0, MouseOverBackColor = Color.FromArgb(75, 200, 200, 200), MouseDownBackColor = Color.FromArgb(75, 200, 200, 200) },
+                Size = new Size(40, Titlebar.Height),
+                Text = "\u0C7C",
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = Color.White,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+
+            Minimize.Click += delegate
+            {
+                WindowState = FormWindowState.Minimized;
+            };
+
+            Minimize.Location = new Point(Exit.Left - Minimize.Width, 0);
+
+            Label Version = new Label
+            {
+                ForeColor = Color.White,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+                Size = new Size(40, Titlebar.Height),
+                AutoSize = true,
+                Text = $"Onyx v{Current}",
+            };
+
+            Version.Location = new Point(Version.Width + 12, 12);
+
+            PictureBox uiIcon = new PictureBox
+            {
+                Image = Icon.ToBitmap(),
+                Size = new Size(20, 20)
+            };
+
+            uiIcon.Location = new Point(uiIcon.Width - 5, 8);
+
+            Titlebar.Controls.AddRange(new Control[]
+            {
+                Seperator, 
+                Exit, 
+                Minimize, 
+                Version,
+                uiIcon
+            });
         }
 
-        private void Drag(object sender, MouseEventArgs e)
+        private Button CreateButton()
         {
-            if (e.Button == MouseButtons.Left)
+            Button b = new Button
             {
-                ReleaseCapture();
-                SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+                BackColor = Color.FromArgb(25, 25, 25),
+                ForeColor = Color.FloralWhite,
+
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(90, 34),
+
+                Text = "None",
+
+                Cursor = Cursors.Hand
+            };
+
+            b.FlatAppearance.BorderSize = 0;
+
+            return b;
+        }
+
+        private Label CreateInfoLabel(int X, int Y, string Text, bool AutoSize)
+        {
+            return new Label
+            {
+                ForeColor = Color.FloralWhite,
+                Text = Text,
+                AutoSize = AutoSize,
+                Location = new Point(X, Y),
+            };
+        }
+
+        private void SetButtonLocations(int xStart, int yStart, int yPadding,params Button[] buttons)
+        {
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                buttons[i].Location = new Point(xStart, yStart = i == 0 ? yStart : yStart + yPadding);
             }
+
+            buttons[buttons.Length - 1].Location = new Point(xStart, yStart + yPadding / 2); // a little bit of extra padding for the last button in the array (start key in this case)
+        }
+
+        private void Button_Clicked(object sender, EventArgs e)
+        {
+            if (sender is null)
+                return;
+
+            Button pressed = (Button)sender;
+
+            AssigningKey = true;
+
+            KeyIndex = (int)pressed.Tag;
+
+            pressed.Text = "Enter Hotkey";
         }
 
         private void AssignHotkey(object sender, KeyEventArgs e)
         {
-
             if (KeyIndex == 0)
                 return;
 
@@ -216,7 +434,7 @@ namespace Bladeball
                 case 3:
                     {
                         macro.iStartKey = (int)e.KeyCode;
-                        StartKey.Text = e.KeyCode.ToString();
+                        ToggleKey.Text = e.KeyCode.ToString();
 
                         UnregisterHotKey(Handle, 1);
                         RegisterHotKey(Handle, 1, MOD_NONE, macro.iStartKey);
@@ -224,7 +442,7 @@ namespace Bladeball
                         if (e.KeyCode == Keys.Escape)
                         {
                             macro.iStartKey = 0;
-                            StartKey.Text = "None";
+                            ToggleKey.Text = "None";
                             UnregisterHotKey(Handle, 1);
                         }
                         break;
@@ -256,9 +474,12 @@ namespace Bladeball
             macro.bBlockKey1 = Settings.data.BlockKey1;
             macro.bBlockKey2 = Settings.data.BlockKey2;
             macro.CPS = Settings.data.CPS;
-            StartKey.Text = Settings.data.StartKeyText;
+            ToggleKey.Text = Settings.data.StartKeyText;
             BlockKey1.Text = Settings.data.BlockKey1Text;
             BlockKey2.Text = Settings.data.BlockKey2Text;
+
+            slider.Value = macro.CPS;
+            val_slider.Text = $"CPS: {slider.Value}";
         }
 
         private void SaveSettings()
@@ -267,151 +488,96 @@ namespace Bladeball
             Settings.data.BlockKey1 = macro.bBlockKey1;
             Settings.data.BlockKey2 = macro.bBlockKey2;
             Settings.data.CPS = macro.CPS;
-            Settings.data.StartKeyText = StartKey.Text;
+            Settings.data.StartKeyText = ToggleKey.Text;
             Settings.data.BlockKey1Text = BlockKey1.Text;
             Settings.data.BlockKey2Text = BlockKey2.Text;
 
             Settings.SaveSettings();
         }
+    }
 
-        private void BlockKey1_Click(object sender, EventArgs e)
+    public class Slider : Control
+    {
+        private int dotsize = 6;
+
+        public int Value = 25;
+
+        private bool beingdragged = false;
+
+        public Slider()
         {
-            AssigningKey = true;
-            KeyIndex = 1;
-            BlockKey1.Text = "Enter Hotkey";
+            SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer, true); // Optimized Double Buffer so that the slider won't flicker while dragging
+
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            int x = 10 + (int)((Width - 20) * Value / 1000f);
+
+            int y = Height / 2;
+
+            Graphics graphics = e.Graphics;
+
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+            using (Pen bar = new Pen(Color.FromArgb(55, 55, 55), 5))
+
+            using (Pen prog = new Pen(Color.FloralWhite, 5))
+
+            using (Brush dot = new SolidBrush(Color.FloralWhite))
+            {
+                bar.StartCap = bar.EndCap = LineCap.Round;
+                prog.StartCap = prog.EndCap = LineCap.Round;
+
+                graphics.DrawLine(bar, 10, y, Width - 10, y);
+
+                graphics.DrawLine(prog, 10, y, x, y);
+
+                graphics.FillEllipse(dot, x - dotsize, y - dotsize, dotsize * 2, dotsize * 2);
+            }
         }
 
-        private void BlockKey2_Click(object sender, EventArgs e)
+        protected override void OnMouseDown(MouseEventArgs e)
         {
-            AssigningKey = true;
-            KeyIndex = 2;
-            BlockKey2.Text = "Enter Hotkey";
+            if (e.Button == MouseButtons.Left)
+            {
+                beingdragged = true;
+                ChangeVal(e.X);
+            }
+
+            base.OnMouseDown(e);
         }
 
-        private void StartKey_Click(object sender, EventArgs e)
+        protected override void OnMouseMove(MouseEventArgs e)
         {
-            AssigningKey = true;
-            KeyIndex = 3;
-            StartKey.Text = "Enter Hotkey";
+            if (beingdragged)
+                ChangeVal(e.X);
+
+            base.OnMouseMove(e);
         }
 
-        private void InitTitlebar()
+        protected override void OnMouseUp(MouseEventArgs e)
         {
-            Panel Titlebar = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 26,
-                BackColor = BackgroundTheme
+            beingdragged = false;
 
-            }; Titlebar.MouseDown += Drag; 
-            
-            this.Controls.Add(Titlebar);
-
-            Panel Seperator = new Panel
-            {
-                Dock = DockStyle.Bottom,
-                BackColor = Color.FromArgb(75, 200, 200, 200),
-                Height = 1
-            };
-
-            Button ExitButton = new Button
-            {
-                FlatStyle = FlatStyle.Flat,
-                FlatAppearance = { BorderSize = 0, MouseOverBackColor = Color.FromArgb(75, 200, 25, 25), MouseDownBackColor = Color.FromArgb(75, 200, 25, 25) },
-                Size = new Size(40, Titlebar.Height),
-                Text = "\u2715",
-                TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = Color.White,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
-
-            };  ExitButton.Click += delegate { Close(); };
-
-            ExitButton.Location = new Point(Titlebar.ClientSize.Width - ExitButton.Width, 0);
-
-            Button MinimizeButton = new Button
-            {
-                FlatStyle = FlatStyle.Flat,
-                FlatAppearance = {BorderSize = 0, MouseOverBackColor = Color.FromArgb(75, 200, 200, 200), MouseDownBackColor = Color.FromArgb(75, 200, 200, 200)},
-                Size = new Size(40, Titlebar.Height),
-                Text = "\u0C7C",
-                TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = Color.White,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
-
-            }; MinimizeButton.Click += delegate { this.WindowState = FormWindowState.Minimized; };
-
-            MinimizeButton.Location = new Point(ExitButton.Left - MinimizeButton.Width, 0);
-
-            Label name = new Label
-            {
-                ForeColor = Color.White,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
-                Size = new Size(40, Titlebar.Height),
-                AutoSize = true,
-                Text = $"Onyx v{ver}",
-            }; 
-
-            name.Location = new Point(name.Width / 2 + 6, 5);
-
-            Titlebar.Controls.Add(Seperator);
-            Titlebar.Controls.Add(ExitButton);
-            Titlebar.Controls.Add(MinimizeButton);
-            Titlebar.Controls.Add(name);
-  
-            Titlebar.BringToFront();
+            base.OnMouseUp(e);
         }
 
-        private void linkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
+        private void ChangeVal(int x)
         {
-            Process.Start(new ProcessStartInfo("https://github.com/vexk1x/Bladeball-macro") { UseShellExecute = true });
+            int newValue = (int)(Math.Max(0, Math.Min(1, (x - 10f) / (Width - 20))) * 1000);
+
+            if (Value == newValue)
+                return;
+
+            Value = newValue;
+
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+
+            Invalidate();
         }
 
-        private void InitTrackBar()
-        {
-            CpsTrackBar.Minimum = 1;
-            CpsTrackBar.Maximum = 1000;
-            CpsTrackBar.Value = macro.CPS;
-            CpsTrackBar.TickStyle = TickStyle.None;
-
-            Label Value = new Label
-            {
-                ForeColor = Color.White,
-                Text = CpsTrackBar.Value.ToString(),
-                Size = new Size(40, 20),
-                AutoSize = true
-
-            }; 
-            
-            Value.Location = new Point(CpsTrackBar.Location.X + CpsTrackBar.Width / 2 - Value.Width / 2, CpsTrackBar.Location.Y + 20);
-
-            Button IncrementValue = new Button
-            {
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                FlatAppearance = { BorderSize = 1, BorderColor = Theme},
-                Text = "+1",
-                Size = new Size(30, 20)
-                
-
-            }; IncrementValue.Click += delegate { if (CpsTrackBar.Value == 1000) return;  CpsTrackBar.Value++; };
-
-            IncrementValue.Location = new Point(label2.Location.X, label2.Location.Y + IncrementValue.Height - 5);
-
-            CpsTrackBar.ValueChanged += delegate
-            {
-                macro.CPS = CpsTrackBar.Value;
-                Value.Text = CpsTrackBar.Value.ToString();
-
-                Settings.data.CPS = CpsTrackBar.Value;
-                Settings.SaveSettings();
-            };
-
-            CpsTrackBar.Parent.Controls.Add(Value);
-            
-            Value.BringToFront();
-
-            main.Controls.Add(IncrementValue);
-        }
+        public event EventHandler ValueChanged;
     }
 }
