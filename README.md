@@ -21,7 +21,7 @@ Download it from [here](https://github.com/vexk1x/Bladeball-macro/releases)
 or clone/download the source code and run:
 
 ```C#
-msbuild Bladeball.slnx /p:Configuration=Release
+msbuild "Bladeball/Bladeball.csproj" /p:Configuration=Release
 ```
 
 after you cd into the folder containing the source code.
